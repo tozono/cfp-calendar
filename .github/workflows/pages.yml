@@ -36,18 +36,38 @@ jobs:
         with:
           path: ./_site
 
+      # An artifact just uploaded is not always listed yet: on 2026-11-25, 11-28 and 11-29 the deploy asked for it within half
+      # a second of its upload, found 0 artifacts, and the retry a second later failed the same way.
+      - name: Let the artifact be listed
+        run: sleep 20
+
       - name: Deploy to GitHub Pages
         id: deploy
         uses: actions/deploy-pages@v5
         continue-on-error: true
 
+      - name: Wait before retrying
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+
       - name: Retry deploy on transient failure
         if: steps.deploy.outcome == 'failure'
         id: deploy-retry
         uses: actions/deploy-pages@v5
+        continue-on-error: true
 
-      - name: Fail job if both attempts failed
-        if: always() && steps.deploy.outcome == 'failure' && steps.deploy-retry.outcome == 'failure'
+      - name: Wait before the last try
+        if: steps.deploy.outcome == 'failure' && steps.deploy-retry.outcome == 'failure'
+        run: sleep 180
+
+      - name: Last try
+        if: steps.deploy.outcome == 'failure' && steps.deploy-retry.outcome == 'failure'
+        id: deploy-last
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Fail job if all attempts failed
+        if: always() && steps.deploy.outcome == 'failure' && steps.deploy-retry.outcome == 'failure' && steps.deploy-last.outcome == 'failure'
         run: |
-          echo "::error::Pages deploy failed after 2 attempts"
+          echo "::error::Pages deploy failed after 3 attempts"
           exit 1
